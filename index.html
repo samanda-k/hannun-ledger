@@ -59,6 +59,7 @@ main{display:flex;flex-direction:column;gap:14px}
 .sync.demo i{background:var(--move)}
 @keyframes blink{50%{opacity:.3}}
 .iconbtn{width:38px;height:38px;border-radius:10px;border:1px solid var(--line);background:var(--surface);display:grid;place-items:center;font-size:18px;line-height:1;padding:0;flex:none}
+.iconbtn[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
 .iconbtn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8}
 
 .controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
@@ -263,6 +264,19 @@ button.bar.on{background:var(--accent-soft);outline:1.5px solid var(--accent)}
 .catchip button{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600;color:var(--muted)}
 #listCard{scroll-margin-top:12px}
 
+/* 검색 */
+.sbar{display:flex;gap:8px;align-items:center}
+.sbar .txt{flex:1;-webkit-appearance:none;appearance:none}
+.sbar .txt:focus{outline:2px solid var(--accent);outline-offset:0;border-color:transparent}
+.stabs{margin:12px 0 4px}
+.ssum{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;font-size:14px;font-weight:600;padding:10px 12px;margin:8px 0 4px;background:var(--surface2);border-radius:10px}
+.ssum .cnt{color:var(--ink);font-size:15px}
+.ssum .cnt b{font-size:17px}
+.shint{font-size:13px;color:var(--muted);margin:12px 2px 0;line-height:1.7}
+.shint b{color:var(--ink);font-weight:600}
+.sres .day{margin-top:14px}
+.sres .dayhead .y{color:var(--muted);font-weight:500;margin-right:4px}
+
 /* 달력 */
 .seg.sm{padding:2px;border-radius:9px;margin-left:8px;vertical-align:middle}
 .seg.sm button{padding:3px 10px;font-size:12px;border-radius:7px}
@@ -342,6 +356,7 @@ details pre{max-height:240px;overflow:auto;background:var(--surface2);border-rad
     <div class="brand"><i>한</i>한눈 가계부</div>
     <div class="topr">
       <button id="sync" class="sync" type="button"><i></i><span>준비 중</span></button>
+      <button id="searchBtn" class="iconbtn" type="button" aria-label="내역 검색" title="내역 검색"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg></button>
       <button id="gear" class="iconbtn" type="button" aria-label="설정"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
     </div>
   </header>
@@ -414,7 +429,7 @@ const S={
   mode:'setup',view:'month',y:T0.getFullYear(),m:T0.getMonth()+1,listTab:'all',
   entries:new Map(),visits:new Map(),hist:new Map(),
   byMonth:new Map(),visByMonth:new Map(),stats:new Map(),
-  sync:'idle',lastSync:0,sheetUrl:'',setupMsg:'',catFilter:'',bal:new Map(),oldServer:false,rec:new Map(),recDraft:{},recServer:true
+  sync:'idle',lastSync:0,searchOn:false,q:'',qTab:'all',sheetUrl:'',setupMsg:'',catFilter:'',bal:new Map(),oldServer:false,rec:new Map(),recDraft:{},recServer:true
 };
 const ui=ls.get(K.ui,{});
 if(ui.view==='year')S.view='year';
@@ -569,7 +584,9 @@ function renderSync(){
 function render(){
   renderSync();
   const setup=S.mode==='setup';
-  $('nav').hidden=setup;$('bottombar').hidden=setup;$('gear').hidden=setup&&!cfg;
+  if(setup)S.searchOn=false;
+  $('nav').hidden=setup||S.searchOn;$('bottombar').hidden=setup||S.searchOn;$('gear').hidden=setup&&!cfg;$('searchBtn').hidden=setup;
+  $('searchBtn').setAttribute('aria-pressed',S.searchOn);
   if(setup){$('banner').innerHTML='';$('main').innerHTML=setupHTML();afterSetupRender();return}
   $('v-month').setAttribute('aria-pressed',S.view==='month');
   $('v-year').setAttribute('aria-pressed',S.view==='year');
@@ -577,8 +594,62 @@ function render(){
   $('banner').innerHTML=S.mode==='demo'
     ?'<div class="banner demo"><span>예시 데이터로 둘러보는 중이에요. 여기서 입력한 건 저장되지 않아요.</span><button type="button" id="goSetup">구글 시트 연결하기</button></div>'
     :(S.sync==='err'&&outbox.length?`<div class="banner warn"><span>인터넷이 연결되면 저장 대기 중인 ${outbox.length}건을 자동으로 시트에 올려요.</span><button type="button" id="retry">지금 다시 시도</button></div>`:'');
-  $('main').innerHTML=S.view==='month'?renderMonth():renderYear();
+  $('main').innerHTML=S.searchOn?searchHTML():S.view==='month'?renderMonth():renderYear();
 }
+
+/* ───────── 검색: 전체 기간 내역에서 찾기 ───────── */
+const typeKo=e=>isSale(e)?'매출 수입':e.t==='in'?'수입 기타 수입':e.t==='move'?'저축·빚 저축 빚':'지출';
+function searchHay(e){
+  const [y,m,d]=e.d.split('-');
+  return [e.memo,e.cat,e.pay,typeKo(e),e.t==='out'?(e.biz?'사업':'개인'):'',e.d,y+'년',e.amt,won(e.amt)].join(' ').toLowerCase()+` ${+m}월 ${+d}일 `;
+}
+function searchMatch(e,tokens){
+  const hay=searchHay(e);
+  return tokens.every(t=>{
+    if(/^\d+[월일]$/.test(t))return hay.includes(' '+t+' ');   // '1월'이 '11월'에 걸리지 않게
+    if(/^[\d,]+원?$/.test(t)){const n=t.replace(/[^\d]/g,'');return n&&String(e.amt).includes(n)}
+    return hay.includes(t);
+  });
+}
+function searchList(){
+  const tokens=S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if(!tokens.length)return null;
+  const tab=S.qTab;
+  return [...S.entries.values()].filter(e=>(tab==='all'||(tab==='in'?e.t==='in':tab==='out'?e.t==='out':e.t==='move'))&&searchMatch(e,tokens))
+    .sort((a,b)=>a.d<b.d?1:a.d>b.d?-1:(b.ts||0)-(a.ts||0));
+}
+function searchResHTML(){
+  const list=searchList();
+  if(!list)return `<p class="shint">적어 둔 <b>내용</b>, <b>분류</b>, <b>결제수단</b>, <b>금액</b>, <b>날짜</b>로 찾을 수 있어요. 전체 기간에서 찾아요.<br>예: <b>월세</b> · <b>식비</b> · <b>33000</b> · <b>카드 커피</b> · <b>2025년 3월 식비</b></p>`;
+  if(!list.length)return `<div class="empty"><strong>‘${esc(S.q.trim())}’ 기록이 없어요</strong>다른 말로 찾아보거나 띄어쓰기를 바꿔 보세요.</div>`;
+  let inc=0,out=0,mv=0;
+  for(const e of list){if(e.t==='in')inc+=e.amt;else if(e.t==='out')out+=e.amt;else mv+=e.amt}
+  const parts=[inc?`<span class="c-in">수입 +${won(inc)}</span>`:'',out?`<span class="c-out">지출 −${won(out)}</span>`:'',mv?`<span class="c-move">저축·빚 ${won(mv)}</span>`:''].filter(Boolean);
+  const LIMIT=300,shown=list.slice(0,LIMIT);
+  const byDay=new Map();shown.forEach(e=>{let a=byDay.get(e.d);if(!a)byDay.set(e.d,a=[]);a.push(e)});
+  const curY=String(T0.getFullYear());
+  let h=`<div class="ssum num"><span class="cnt"><b>${list.length.toLocaleString('ko-KR')}</b>건</span>${parts.join('')}</div><div class="sres">`;
+  for(const [d,arr] of byDay){
+    const dt=new Date(d+'T00:00:00');const t=arr.reduce((a,e)=>a+(e.t==='in'?e.amt:-e.amt),0);
+    h+=`<div class="day"><div class="dayhead"><span>${d.slice(0,4)!==curY?`<span class="y">${d.slice(0,4)}년</span>`:''}${dt.getMonth()+1}월 ${dt.getDate()}일 (${WD[dt.getDay()]})</span><span class="num ${t>0?'c-in':t<0?'c-out':''}">${t>0?'+':t<0?'−':''}${won(t)}</span></div>${arr.map(e=>rowHTML(e)).join('')}</div>`;
+  }
+  h+='</div>';
+  if(list.length>LIMIT)h+=`<p class="note">최근 ${LIMIT}건만 보여줘요. 합계는 ${list.length.toLocaleString('ko-KR')}건 전체예요. 검색어를 더 붙이면 좁혀져요.</p>`;
+  else h+='<p class="note">항목을 누르면 바로 고칠 수 있어요.</p>';
+  return h;
+}
+function searchHTML(){
+  const tabs=[['all','전체'],['in','수입'],['out','지출'],['move','저축·빚']];
+  return `<section class="card"><h2>내역 검색<span>전체 기간</span></h2>
+    <form class="sbar" id="searchForm" role="search" autocomplete="off"><input id="q" class="txt" type="search" enterkeyhint="search" placeholder="예: 월세, 식비, 33000" value="${esc(S.q)}" aria-label="검색어"><button type="button" class="ghost" id="searchClose">닫기</button></form>
+    <div class="tabs stabs">${tabs.map(([v,l])=>`<button type="button" data-qtab="${v}" aria-pressed="${S.qTab===v}">${l}</button>`).join('')}</div>
+    <div id="searchRes">${searchResHTML()}</div></section>`;
+}
+function openSearch(){
+  S.searchOn=true;render();window.scrollTo({top:0});
+  const q=$('q');if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length)}
+}
+function closeSearch(){S.searchOn=false;render();window.scrollTo({top:0})}
 
 function yoyPill(x){
   if(x==null)return '';
@@ -1275,6 +1346,7 @@ function lineOf(el){const k=el.closest('.line');return k?M.lines.find(l=>l.key==
 /* ───────── 이벤트 ───────── */
 document.addEventListener('input',ev=>{
   const t=ev.target;
+  if(t.id==='q'){S.q=t.value;const r=$('searchRes');if(r)r.innerHTML=searchResHTML();return}
   if(t.matches('#f-amt,[data-la],[data-hi],#b-bank,#b-cash,[data-rc-amt],#r-amt')){const v=parseAmt(t.value);t.value=v?won(v):''}
   if(t.dataset.rcAmt){const dr=S.recDraft[ymOf(S.y,S.m)];if(dr&&dr[t.dataset.rcAmt])dr[t.dataset.rcAmt].amt=parseAmt(t.value);return}
   if(!M)return;
@@ -1301,10 +1373,11 @@ document.addEventListener('change',ev=>{
 document.addEventListener('submit',ev=>{
   ev.preventDefault();
   if(ev.target.id==='setupForm')return connect();
+  if(ev.target.id==='searchForm'){const q=$('q');if(q)q.blur();return}
   if(!M)return;
   if(M.kind==='sales')saveSales();else if(M.kind==='entry')saveEntry(false);else if(M.kind==='hist')saveHist();else if(M.kind==='bal')saveBal();else if(M.kind==='rec')saveRec();
 });
-document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&M)closeModal()});
+document.addEventListener('keydown',ev=>{if(ev.key!=='Escape')return;if(M)closeModal();else if(S.searchOn)closeSearch()});
 document.addEventListener('click',ev=>{
   const t=ev.target;
   if(t.id==='scrim'){closeModal();return}
@@ -1371,6 +1444,9 @@ document.addEventListener('click',ev=>{
   if(b.id==='addSale')return openSales(null);
   if(b.id==='addEtc')return openEntry(null);
   if(b.id==='gear')return openSettings();
+  if(b.id==='searchBtn')return S.searchOn?closeSearch():openSearch();
+  if(b.id==='searchClose')return closeSearch();
+  if(b.dataset.qtab){S.qTab=b.dataset.qtab;render();return}
   if(b.id==='sync'){if(S.mode==='live'){flush();refresh()}return}
   if(b.id==='retry'){flush();return}
   if(b.id==='goSetup'){S.mode='setup';render();return}

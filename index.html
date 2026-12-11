@@ -122,6 +122,18 @@ main{display:flex;flex-direction:column;gap:14px}
 .splitlg i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
 .pay0{background:var(--accent)} .pay1{background:var(--in)} .pay2{background:var(--biz)}
 .moves{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+/* 기간 매출 */
+.rgpick{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px}
+.rgpick .txt{font-size:15px;padding:8px 8px;min-height:40px}
+.rgpick .tilde{color:var(--muted);font-weight:600}
+.rgquick{margin:10px 0 2px}
+.rgsum{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap;margin:14px 0 12px;padding-top:12px;border-top:1px solid var(--line)}
+.rgsum .lbl{display:block;font-size:12px;color:var(--muted);font-weight:600}
+.rgsum .big{font-size:clamp(24px,7vw,30px);font-weight:800;letter-spacing:-.02em}
+.rgsum .big small{font-size:14px;font-weight:600;margin-left:2px}
+.rgsum .side{display:flex;gap:16px;font-size:13px;color:var(--muted)}
+.rgsum .side b{display:block;color:var(--ink);font-size:16px}
+.bars.static .bar{cursor:default}
 .moves div{display:flex;flex-direction:column}
 .moves .lbl{font-size:12px;color:var(--muted)}
 .moves .val{font-weight:700}
@@ -429,7 +441,7 @@ const S={
   mode:'setup',view:'month',y:T0.getFullYear(),m:T0.getMonth()+1,listTab:'all',
   entries:new Map(),visits:new Map(),hist:new Map(),
   byMonth:new Map(),visByMonth:new Map(),stats:new Map(),
-  sync:'idle',lastSync:0,searchOn:false,q:'',qTab:'all',sheetUrl:'',setupMsg:'',catFilter:'',bal:new Map(),oldServer:false,rec:new Map(),recDraft:{},recServer:true
+  sync:'idle',lastSync:0,searchOn:false,q:'',qTab:'all',sheetUrl:'',setupMsg:'',catFilter:'',bal:new Map(),oldServer:false,rec:new Map(),recDraft:{},recServer:true,rng:null
 };
 const ui=ls.get(K.ui,{});
 if(ui.view==='year')S.view='year';
@@ -679,6 +691,7 @@ function renderMonth(){
     <div class="tile"><span class="lbl">남는 돈</span><span class="val ${s.left<0?'c-out':''}">${sgn(s.left)}</span><span class="sub">저축·빚 반영</span></div>
   </div>`;
   h+=recCard(y,m);
+  h+=rangeCard(y,m);
   if(s.vat)h+=`<div class="vatline num">부가세 포함 매출 ${won(s.sup+s.vat)}원 · 공급가액 ${won(s.sup)}원 · 부가세 ${won(s.vat)}원 (부가세 신고 참고)</div>`;
 
   const items=Object.entries(s.items).sort((a,b)=>b[1].amt-a[1].amt);
@@ -721,6 +734,82 @@ function renderMonth(){
   h+=balCard(y,m);
   h+=renderList(y,m);
   return h;
+}
+
+/* ───────── 기간 매출: 시작일~끝일 매출 합계 (월 합계와 같은 규칙) ───────── */
+const ds=dt=>dt.getFullYear()+'-'+pad(dt.getMonth()+1)+'-'+pad(dt.getDate());
+const dOf=s=>new Date(+s.slice(0,4),+s.slice(5,7)-1,+s.slice(8,10));
+const lastDay=(y,m)=>new Date(y,m,0).getDate();
+const isDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(v||'');
+function rangeOf(y,m){
+  const k=ymOf(y,m);
+  if(!S.rng||S.rng.ym!==k)S.rng={ym:k,from:k+'-01',to:k+'-'+pad(lastDay(y,m))};
+  return S.rng;
+}
+function rangeStats(from,to){
+  if(from>to)[from,to]=[to,from];
+  const r={sales:0,salesN:0,refund:0,refundN:0,visits:0,items:{},histM:[],histPart:[],days:Math.round((dOf(to)-dOf(from))/864e5)+1};
+  const per=new Map();   // 달별 상세 기록 유무 (합계만 입력된 달 처리용)
+  for(let dt=dOf(from.slice(0,8)+'01');ds(dt)<=to;dt=new Date(dt.getFullYear(),dt.getMonth()+1,1)){
+    const y=dt.getFullYear(),m=dt.getMonth()+1,k=ymOf(y,m);
+    const p={sales:0,biz:0,vis:0};
+    for(const e of (S.byMonth.get(k)||[])){
+      if(e.t==='in'&&e.biz){p.biz++;if(e.d<from||e.d>to)continue;
+        r.sales+=e.amt;r.salesN++;p.sales+=e.amt;
+        const it=r.items[e.cat]||(r.items[e.cat]={amt:0,n:0});it.amt+=e.amt;it.n++;}
+      else if(e.t==='out'&&e.cat===REFUND_CAT){p.biz++;if(e.d<from||e.d>to)continue;
+        r.sales-=e.amt;p.sales-=e.amt;r.refund+=e.amt;r.refundN++;}
+    }
+    let mv=0;
+    for(let d=1;d<=lastDay(y,m);d++){const day=k+'-'+pad(d),n=S.visits.get(day)||0;if(!n)continue;mv+=n;if(day>=from&&day<=to){r.visits+=n;p.vis+=n}}
+    const h=S.hist.get(y+'-'+m);
+    if(h&&(h.inc||h.vis)){
+      const full=from<=k+'-01'&&to>=k+'-'+pad(lastDay(y,m));
+      const useInc=!p.biz&&h.inc,useVis=!mv&&h.vis;
+      if(useInc||useVis){
+        if(full){if(useInc)r.sales+=h.inc;if(useVis)r.visits+=h.vis;r.histM.push(m)}
+        else r.histPart.push(m);
+      }
+    }
+  }
+  return r;
+}
+const rgLabel=(f,t)=>{const a=dOf(f),b=dOf(t),sameY=a.getFullYear()===b.getFullYear();
+  const one=(d,y)=>(y?d.getFullYear()+'년 ':'')+(d.getMonth()+1)+'월 '+d.getDate()+'일('+WD[d.getDay()]+')';
+  return one(a,!sameY)+' ~ '+one(b,!sameY)};
+function rangeResHTML(){
+  let {from,to}=S.rng;if(from>to)[from,to]=[to,from];
+  const r=rangeStats(from,to);
+  const items=Object.entries(r.items).sort((a,b)=>b[1].amt-a[1].amt);
+  const top=items.length?items[0][1].amt:1,tot=r.sales>0?r.sales:1;
+  let h=`<div class="rgsum num"><div><span class="lbl">${rgLabel(from,to)} · ${r.days}일</span><span class="big">${r.sales<0?'−':''}${won(r.sales)}<small>원</small></span></div>
+    <div class="side"><div>방문<b>${r.visits.toLocaleString('ko-KR')}명</b></div><div>객단가<b>${r.visits?won(r.sales/r.visits)+'원':'–'}</b></div><div>매출<b>${r.salesN}건</b></div></div></div>`;
+  if(items.length)h+=`<div class="bars static num">${items.map(([c,v])=>`<div class="bar"><span class="name">${esc(c)}<small>${v.n}건</small></span><span class="track"><span class="fill" style="width:${Math.max(2,v.amt/top*100)}%"></span></span><span class="amt">${won(v.amt)}<span class="pct">${Math.round(v.amt/tot*100)}%</span></span></div>`).join('')}
+    ${r.refund?`<div class="bar"><span class="name">매출 환불<small>${r.refundN}건</small></span><span class="track"></span><span class="amt c-out">−${won(r.refund)}</span></div>`:''}</div>`;
+  else if(!r.histM.length)h+='<p class="note" style="margin-top:0">이 기간에는 매출 기록이 없어요.</p>';
+  const notes=[];
+  if(r.refund)notes.push('합계는 매출 환불을 뺀 금액이에요.');
+  if(r.histM.length)notes.push(`${r.histM.join('·')}월은 하루별 기록 없이 ‘지난 해 합계 입력’ 값을 더했어요.`);
+  if(r.histPart.length)notes.push(`${r.histPart.join('·')}월은 합계만 입력된 달이라 일부 기간은 계산할 수 없어 빠졌어요.`);
+  if(notes.length)h+=`<p class="note">${notes.join(' ')}</p>`;
+  return h;
+}
+function rangeCard(y,m){
+  const g=rangeOf(y,m),k=ymOf(y,m),L=lastDay(y,m);
+  const today=todayStr(),cur=today.slice(0,7)===k;
+  const end=cur?today:k+'-'+pad(L);
+  const wk=ds(new Date(dOf(end).getTime()-6*864e5));
+  const q=[['이번 달 전체',k+'-01',k+'-'+pad(L)],['1~15일',k+'-01',k+'-15'],['16일~말일',k+'-16',k+'-'+pad(L)],[cur?'최근 7일':'마지막 7일',wk,end]];
+  return `<section class="card" id="rangeCard"><h2>기간 매출<span>날짜를 고르면 바로 계산해요</span></h2>
+    <div class="rgpick"><input id="rgFrom" type="date" class="txt num" value="${g.from}" aria-label="시작일"><span class="tilde">~</span><input id="rgTo" type="date" class="txt num" value="${g.to}" aria-label="끝일"></div>
+    <div class="tabs rgquick">${q.map(([l,f,t])=>`<button type="button" data-rg="${f}|${t}" aria-pressed="${g.from===f&&g.to===t}">${l}</button>`).join('')}</div>
+    <div id="rangeRes">${rangeResHTML()}</div></section>`;
+}
+function updateRange(){
+  const c=$('rangeCard');if(!c)return;
+  c.querySelectorAll('[data-rg]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.rg===S.rng.from+'|'+S.rng.to));
+  const f=$('rgFrom'),t=$('rgTo');if(f&&f.value!==S.rng.from)f.value=S.rng.from;if(t&&t.value!==S.rng.to)t.value=S.rng.to;
+  $('rangeRes').innerHTML=rangeResHTML();
 }
 
 function balCard(y,m){
@@ -1363,6 +1452,12 @@ document.addEventListener('input',ev=>{
 });
 document.addEventListener('change',ev=>{
   const t=ev.target;
+  if((t.id==='rgFrom'||t.id==='rgTo')&&S.rng){
+    if(!isDate(t.value)){t.value=S.rng[t.id==='rgFrom'?'from':'to'];return}
+    S.rng[t.id==='rgFrom'?'from':'to']=t.value;
+    if(S.rng.from>S.rng.to){const o=t.id==='rgFrom'?'to':'from';S.rng[o]=t.value}   // 거꾸로 고르면 반대쪽 날짜를 맞춰요
+    return updateRange();
+  }
   if(t.dataset&&t.dataset.rcOn){const dr=S.recDraft[ymOf(S.y,S.m)];if(dr&&dr[t.dataset.rcOn]){dr[t.dataset.rcOn].on=t.checked;render()}return}
   if(!M)return;
   if(M.kind==='sales'){
@@ -1460,6 +1555,7 @@ document.addEventListener('click',ev=>{
   if(b.id==='editBal')return openBal();
   if(b.id==='recAdd')return addRecEntries(ymOf(S.y,S.m));
   if(b.id==='recManage')return openRecs();
+  if(b.dataset.rg&&S.rng){const [f,t]=b.dataset.rg.split('|');S.rng.from=f;S.rng.to=t;return updateRange()}
   if(b.dataset.tab){S.listTab=b.dataset.tab;return render()}
   if(b.dataset.catf){S.catFilter=S.catFilter===b.dataset.catf?'':b.dataset.catf;render();const c=$('listCard');if(S.catFilter&&c)c.scrollIntoView({behavior:'smooth',block:'start'});return}
   if(b.id==='catClear'){S.catFilter='';return render()}

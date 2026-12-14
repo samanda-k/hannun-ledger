@@ -5,3 +5,8 @@ ledger.html
 *.xlsm
 *.csv
 연결정보.txt
+
+# 자동으로 생기는 파일
+__pycache__/
+*.pyc
+.DS_Store
